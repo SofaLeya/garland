@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Гирлянда для OBS</title>
-<meta name="garland-version" content="2026-12-07.8">
+<meta name="garland-version" content="2026-12-07.9">
 <style>
 :root{--bg:#121018;--panel:#1b1822;--panel2:#24202d;--line:#332d3e;--text:#efeaf5;--muted:#9c94ab;--accent:#ffb347;--accent-ink:#2a1a05;--danger:#ff6b7d}
 *{box-sizing:border-box}
@@ -171,7 +171,7 @@ const PALETTES = {
 const DEFAULT = {
   v:1,
   shape:[{t:'f',p:[[-0.01,0.015],[1.01,0.015]]}],
-  sag:0.07, spacing:320,
+  sag:0.07, spacing:320, heightOffset:0, layerGapOffset:0,
   bulbGap:34, bulbSize:13, dotScale:1.1,
   palette:PALETTES['Классика'].slice(),
   mode:'twinkle', speed:1, glow:1, style:'classic', figSizePx:26, vine:false, czEdison:true, czCat:true, czGhost:true, czDot:true, czBead:true, czLeaf:true, czEvery:10, nyBall:true, nyStar:true, nyCone:true, nyCandy:true, nyIcicle:true, nyDot:true,
@@ -218,6 +218,8 @@ function normalizeCfg(c){
   out.glitchDuration=clampGlitchDuration(out.glitchDuration);
   delete out.glitchRate;
   migrateOrnamentSizes(out,c);
+  out.heightOffset=layoutValue(out.heightOffset,-300,300);
+  out.layerGapOffset=layoutValue(out.layerGapOffset,-80,120);
   return out;
 }
 function loadCfg(){
@@ -428,6 +430,26 @@ function resample(p,step){
   }
   return out;
 }
+// Vertical layout is separate from the saved geometry and ornament slot numbering.
+function layoutValue(v,min,max){return Math.max(min,Math.min(max,Math.round(Number(v)||0)))}
+function layoutOffsetFor(idx,height=cfg.heightOffset,gap=cfg.layerGapOffset){
+  if(!cfg.shape[idx]?.layer)return height;
+  let rank=0;for(let i=0;i<idx;i++)if(cfg.shape[i].layer)rank++;
+  return height+rank*gap;
+}
+function shiftLayout(oldHeight,oldGap){
+  const dyByChain=new Map();
+  for(const ch of chains){
+    const dy=layoutOffsetFor(ch.src)-layoutOffsetFor(ch.src,oldHeight,oldGap);
+    if(!dy)continue;
+    dyByChain.set(ch,dy);
+    for(const p of ch.P){p.y+=dy;p.py+=dy;if(Number.isFinite(p.ty))p.ty+=dy}
+  }
+  for(const b of bulbs){const dy=dyByChain.get(b.ch);if(dy){b.y+=dy;b.py+=dy}}
+}
+function pointForSave(x,y){return [x/VW,(y-cfg.heightOffset)/VH]}
+function formatHeightOffset(v){return v===0?'Без сдвига':Math.abs(v)+' px '+(v<0?'выше':'ниже')}
+function formatLayerGap(v){return v===0?'Исходное':Math.abs(v)+' px '+(v<0?'ближе':'дальше')}
 function anchorsOf(s){
   const pts=s.p.map(([x,y])=>[x*VW,y*VH]);
   if(pts.length<2)return null;
@@ -487,6 +509,7 @@ function build(){
   const keepT=simT;
   for(let k=0;k<260;k++)step(0,true);
   simT=keepT;
+  shiftLayout(0,0);
   if(EDIT)updatePixelSelection();
 }
 function windAt(t,x){
@@ -1672,7 +1695,8 @@ function drawEditorMarks(){
     cfg.shape.forEach((s,idx)=>{
       if(s.t!=='p'&&!(tool==='points'))return;
       const A=anchorsOf(s)||s.p.map(([x,y])=>[x*VW,y*VH]);
-      for(const [x,y] of A){ctx.fillStyle=idx===building?'#ffb347':'rgba(255,255,255,.7)';ctx.beginPath();ctx.arc(x,y,6,0,6.283);ctx.fill()}
+      const dy=layoutOffsetFor(idx);
+      for(const [x,y] of A){ctx.fillStyle=idx===building?'#ffb347':'rgba(255,255,255,.7)';ctx.beginPath();ctx.arc(x,y+dy,6,0,6.283);ctx.fill()}
     });
   }
 }
@@ -1684,7 +1708,7 @@ function initEditor(){
     const v=toVirtual(e);mouse=v;cv.setPointerCapture(e.pointerId);
     if(tool==='draw'){drawing=[[v.x,v.y]]}
     else if(tool==='points'){
-      const n=[v.x/VW,v.y/VH];
+      const n=pointForSave(v.x,v.y);
       if(building>=0&&cfg.shape[building]){const lp=cfg.shape[building].p.at(-1);if(Math.hypot((lp[0]-n[0])*VW,(lp[1]-n[1])*VH)<12){building=-1;updHint();return}cfg.shape[building].p.push(n)}
       else{cfg.shape.push({t:'p',p:[n]});building=cfg.shape.length-1}
       changed(true);updHint();
@@ -1720,7 +1744,7 @@ function initEditor(){
   });
   cv.addEventListener('pointermove',e=>{const v=toVirtual(e);mouse=v;if(drawing){const l=drawing.at(-1);if(Math.hypot(v.x-l[0],v.y-l[1])>12)drawing.push([v.x,v.y])}});
   const up=()=>{
-    if(drawing){if(drawing.length>1&&polyLen(drawing)>60){cfg.shape.push({t:'f',p:drawing.map(([x,y])=>[+(x/VW).toFixed(4),+(y/VH).toFixed(4)])});changed(true)}drawing=null}
+    if(drawing){if(drawing.length>1&&polyLen(drawing)>60){cfg.shape.push({t:'f',p:drawing.map(([x,y])=>pointForSave(x,y).map(v=>+v.toFixed(4)))});changed(true)}drawing=null}
     if(grab){grab.grab=false;grab=null}
   };
   cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
@@ -1750,7 +1774,7 @@ function el(tag,attrs,...kids){const e=document.createElement(tag);if(attrs)for(
 function sec(title,...kids){return el('div',{className:'sec'},el('h2',null,title),...kids)}
 function slider(label,key,min,max,stp,fmt,rb){
   const val=el('span',null,fmt(cfg[key]));
-  const inp=el('input',{type:'range',min,max,step:stp,value:cfg[key],on:{input:e=>{cfg[key]=+e.target.value;val.textContent=fmt(cfg[key]);if(key==='spacing')resizeLayerSpans();if(key==='snow'||key==='snow2'||key==='flake'||key==='spiderDepth'||key==='spiderMid'||key==='fallDepth'||key==='edgeSpiderCount'){syncEdge();if(key!=='snow'&&key!=='snow2'){flakes=[];fx=[]}syncFlakes()}changed(rb,e.target)}}});
+  const inp=el('input',{type:'range',min,max,step:stp,value:cfg[key],on:{input:e=>{const oldHeight=cfg.heightOffset,oldGap=cfg.layerGapOffset;cfg[key]=+e.target.value;val.textContent=fmt(cfg[key]);if(key==='heightOffset'||key==='layerGapOffset')shiftLayout(oldHeight,oldGap);if(key==='spacing')resizeLayerSpans();if(key==='snow'||key==='snow2'||key==='flake'||key==='spiderDepth'||key==='spiderMid'||key==='fallDepth'||key==='edgeSpiderCount'){syncEdge();if(key!=='snow'&&key!=='snow2'){flakes=[];fx=[]}syncFlakes()}changed(rb,e.target)}}});
   return el('div',{className:'row'},el('label',null,el('span',null,label),val),inp);
 }
 function check(label,key,rb){return el('label',{className:'chk'},el('input',{type:'checkbox',checked:!!cfg[key],on:{change:e=>{cfg[key]=e.target.checked;if(key==='edgeSpiders')syncEdge();changed(rb)}}}),label)}
@@ -1772,7 +1796,7 @@ function resizeLayerSpans(){
 }
 function setLayers(n){
   const others=cfg.shape.filter(s=>!s.layer),prev=cfg.shape.filter(s=>s.layer);
-  cfg.shape=others.concat(Array.from({length:n},(_,i)=>Object.assign({},prev[i]||{},layerPath(i))));
+  cfg.shape=others.concat(Array.from({length:n},(_,i)=>prev[i]||layerPath(i)));
   building=-1;build();save();
   const v=document.getElementById('layersval');if(v)v.textContent=n;
 }
@@ -1944,6 +1968,9 @@ function tabShape(pn){
   pn.append(sec('Провода',
     el('div',{className:'row'},el('label',null,el('span',null,'Проводов по верху'),el('span',{id:'layersval'},String(layers))),
       el('div',{className:'btns'},el('button',{textContent:'− убрать',on:{click:()=>{const k=cfg.shape.filter(s=>s.layer).length;if(k>0)setLayers(k-1)}}}),el('button',{textContent:'+ добавить',on:{click:()=>{const k=cfg.shape.filter(s=>s.layer).length;if(k<7)setLayers(k+1)}}}))),
+    slider('Высота всей гирлянды','heightOffset',-300,300,1,formatHeightOffset,false),
+    slider('Расстояние между слоями','layerGapOffset',-80,120,1,formatLayerGap,false),
+    el('p',{className:'note'},'Высота сдвигает все провода вместе с игрушками. Расстояние между слоями — добавочный сдвиг каждого следующего верхнего провода: влево ближе, вправо дальше. 0 — исходная расстановка. Для ручных форм действует только общая высота.'),
     slider('Провис','sag',0,0.35,0.005,v=>Math.round(v*100)+'%',true),
     slider('Ширина провисов','spacing',120,800,10,v=>v+' px',true),
     el('p',{className:'note'},'Расстояние между креплениями: работает и для проводов слоями. При нулевом провисе разница почти незаметна. Точки, поставленные вручную, остаются на месте.'),
