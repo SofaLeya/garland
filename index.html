@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Гирлянда для OBS — тест пиксельных эффектов</title>
-<meta name="garland-version" content="2026-12-07.3">
+<meta name="garland-version" content="2026-12-07.4">
 <style>
 :root{--bg:#121018;--panel:#1b1822;--panel2:#24202d;--line:#332d3e;--text:#efeaf5;--muted:#9c94ab;--accent:#ffb347;--accent-ink:#2a1a05;--danger:#ff6b7d}
 *{box-sizing:border-box}
@@ -1564,7 +1564,7 @@ function el(tag,attrs,...kids){const e=document.createElement(tag);if(attrs)for(
 function sec(title,...kids){return el('div',{className:'sec'},el('h2',null,title),...kids)}
 function slider(label,key,min,max,stp,fmt,rb){
   const val=el('span',null,fmt(cfg[key]));
-  const inp=el('input',{type:'range',min,max,step:stp,value:cfg[key],on:{input:e=>{cfg[key]=+e.target.value;val.textContent=fmt(cfg[key]);if(key==='snow'||key==='snow2'||key==='flake'||key==='spiderDepth'||key==='spiderMid'||key==='fallDepth'||key==='edgeSpiderCount'){syncEdge();if(key!=='snow'&&key!=='snow2'){flakes=[];fx=[]}syncFlakes()}changed(rb)}}});
+  const inp=el('input',{type:'range',min,max,step:stp,value:cfg[key],on:{input:e=>{cfg[key]=+e.target.value;val.textContent=fmt(cfg[key]);if(key==='spacing')resizeLayerSpans();if(key==='snow'||key==='snow2'||key==='flake'||key==='spiderDepth'||key==='spiderMid'||key==='fallDepth'||key==='edgeSpiderCount'){syncEdge();if(key!=='snow'&&key!=='snow2'){flakes=[];fx=[]}syncFlakes()}changed(rb)}}});
   return el('div',{className:'row'},el('label',null,el('span',null,label),val),inp);
 }
 function check(label,key,rb){return el('label',{className:'chk'},el('input',{type:'checkbox',checked:!!cfg[key],on:{change:e=>{cfg[key]=e.target.checked;if(key==='edgeSpiders')syncEdge();changed(rb)}}}),label)}
@@ -1575,9 +1575,14 @@ function selectRow(label,key,opts,rb){
 }
 const LAYER_SPANS=[0.26,0.25,0.33,0.2,0.29,0.22,0.36];
 function layerPath(i){
-  const span=LAYER_SPANS[i%LAYER_SPANS.length],off=((i*0.37)%1)*span;
+  const base=Math.max(120,Math.min(800,Number(cfg.spacing)||320))/VW;
+  const span=base*LAYER_SPANS[i%LAYER_SPANS.length]/LAYER_SPANS[0],off=((i*0.37)%1)*span;
   const p=[];let k=0;for(let x=-span+off-0.05;x<1+span;x+=span,k++)p.push([+x.toFixed(4),(k+i)%2?0:-0.012]);
   return {t:'p',p,layer:true};
+}
+function resizeLayerSpans(){
+  let i=0;
+  cfg.shape=cfg.shape.map(s=>s.layer?Object.assign({},s,layerPath(i++)):s);
 }
 function setLayers(n){
   const others=cfg.shape.filter(s=>!s.layer);
@@ -1755,6 +1760,7 @@ function tabShape(pn){
       el('div',{className:'btns'},el('button',{textContent:'− убрать',on:{click:()=>{const k=cfg.shape.filter(s=>s.layer).length;if(k>0)setLayers(k-1)}}}),el('button',{textContent:'+ добавить',on:{click:()=>{const k=cfg.shape.filter(s=>s.layer).length;if(k<7)setLayers(k+1)}}}))),
     slider('Провис','sag',0,0.35,0.005,v=>Math.round(v*100)+'%',true),
     slider('Ширина провисов','spacing',120,800,10,v=>v+' px',true),
+    el('p',{className:'note'},'Расстояние между креплениями: работает и для проводов слоями. При нулевом провисе разница почти незаметна. Точки, поставленные вручную, остаются на месте.'),
     el('div',{className:'btns'},el('button',{className:'wide',textContent:'Убрать все провода',on:{click:()=>{cfg.shape=[];building=-1;changed(true);rerender()}}}))
   ));
 }
