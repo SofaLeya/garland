@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Гирлянда для OBS</title>
+<title>Гирлянда для OBS — тест пиксельных эффектов</title>
 <meta name="garland-version" content="2026-12-07.1">
 <style>
 :root{--bg:#121018;--panel:#1b1822;--panel2:#24202d;--line:#332d3e;--text:#efeaf5;--muted:#9c94ab;--accent:#ffb347;--accent-ink:#2a1a05;--danger:#ff6b7d}
@@ -92,20 +92,7 @@ button.danger{color:var(--danger)}
 </script>
 <script id="cfg" type="application/json">null</script>
 <script>
-/* Downloaded copies update themselves: fetch the latest editor from the site and reopen it with this file's settings */
-(function(){
-  if(location.protocol!=='file:')return;
-  var SITE='https://sofaleya.github.io/garland/';
-  var mine=(document.querySelector('meta[name="garland-version"]')||{}).content||'';
-  fetch(SITE+'?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():null}).then(function(t){
-    if(!t)return;var m=t.match(/name="garland-version" content="([^"]+)"/);if(!m||m[1]===mine)return;
-    var open='<scr'+'ipt id="cfg" type="application/json">',close='</scr'+'ipt>';var i=t.indexOf(open);if(i<0)return;var j=t.indexOf(close,i);
-    var cfgText=document.getElementById('cfg').textContent;
-    var html=t.slice(0,i+open.length)+cfgText+t.slice(j);
-    html=html.replace('<head>','<head><base href="'+SITE+'"><script>window.__garlandFile='+JSON.stringify(location.href)+'<\/script>');
-    location.replace(URL.createObjectURL(new Blob([html],{type:'text/html'})));
-  }).catch(function(){});
-})();
+/* Preview build: automatic updates intentionally disabled. */
 </script>
 <script>
 'use strict';
@@ -144,11 +131,11 @@ const DEFAULT = {
   sag:0.07, spacing:320,
   bulbGap:34, bulbSize:13,
   palette:PALETTES['Классика'].slice(),
-  mode:'twinkle', speed:1, glow:1, style:'classic', figSize:2, vine:false, czEdison:true, czCat:true, czGhost:true, czDot:true, czBead:true, czLeaf:true, czEvery:10, nyBall:true, nyStar:true, nyCone:true, nyCandy:true, nyIcicle:true, nyDot:true,
-  pixelSize:4, glitch:false, glitchStrength:0.5, glitchRate:6,
+  mode:'twinkle', speed:1, glow:1, style:'pixel', figSize:2, vine:false, czEdison:true, czCat:true, czGhost:true, czDot:true, czBead:true, czLeaf:true, czEvery:10, nyBall:true, nyStar:true, nyCone:true, nyCandy:true, nyIcicle:true, nyDot:true,
+  pixelSize:4, glitch:true, glitchStrength:0.5, glitchRate:15,
   wireColor:'#1a2a1e', wire:2.5, wireStyle:'plain', bulbShape:'classic',
   images:[], imgModes:[], imgSizes:[], imgPins:{}, imgCount:1, imgPos:0.5, imgEvery:3, imgSize:2.2, imgGlow:true,
-  snow:140, flake:1, stick:true, fall:'snow', fall2:'none', snow2:80, snowLook:'soft', leafLook:'mix', petalLook:'pinkred', fallTransp:0, fallSpeed:1, fallDepth:1, fallClear:0, edgeSpiders:false, edgeSpiderCount:2, spiderLook:'classic', spiderDepth:0.55, spiderMid:0.1, spiderThread:1,
+  snow:140, flake:1, stick:true, fall:'snow', fall2:'none', snow2:80, snowLook:'pixelMixed', leafLook:'mix', petalLook:'pinkred', fallTransp:0, fallSpeed:1, fallDepth:1, fallClear:0, edgeSpiders:false, edgeSpiderCount:2, spiderLook:'classic', spiderDepth:0.55, spiderMid:0.1, spiderThread:1,
   wind:0.3, gust:0.5, heatLogin:'', heatId:'', heatProvider:'heat', tugPower:1, clickRings:true,
 };
 
@@ -160,13 +147,13 @@ function loadCfg(){
   const m=location.hash.match(/[#&]c=([^&]+)/);
   if(m){try{c=dec(m[1])}catch(e){}}
   if(!c){try{c=JSON.parse(document.getElementById('cfg').textContent)}catch(e){}}
-  if(!c&&EDIT){try{c=JSON.parse(localStorage.getItem('garland-cfg'))}catch(e){}}
+  if(!c&&EDIT){try{c=JSON.parse(localStorage.getItem('garland-pixel-preview-cfg'))}catch(e){}}
   if(c&&c.fallAlpha!=null&&c.fallTransp==null)c.fallTransp=Math.max(0,Math.min(0.9,1-c.fallAlpha));
   return Object.assign(JSON.parse(JSON.stringify(DEFAULT)),c||{});
 }
 let cfg=loadCfg();
 let saveT=0;
-function save(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem('garland-cfg',JSON.stringify(cfg))}catch(e){}updDirty()},300)}
+function save(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem('garland-pixel-preview-cfg',JSON.stringify(cfg))}catch(e){}updDirty()},300)}
 
 /* ---------- helpers ---------- */
 const hexCache=new Map();
@@ -1550,7 +1537,7 @@ function initDirty(){
   const st=document.getElementById('stage');
   const bar=(id,bg,...kids)=>el('div',{id,style:'display:none;align-items:center;gap:10px;flex-wrap:wrap;background:'+bg+';border:1px solid #ffb347;color:#ffd9a0;border-radius:8px;padding:8px 12px;font-size:13px'},...kids);
   st.insertBefore(bar('dirty','#3a2410',el('span',null,'Есть правки, которых ещё нет в OBS. Скачай файл заново (или скопируй новую ссылку).'),el('button',{className:'small',textContent:'Скачать файл',on:{click:download}})),st.firstChild);
-  let ls=null;try{const raw=localStorage.getItem('garland-cfg');if(raw)ls=Object.assign(JSON.parse(JSON.stringify(DEFAULT)),JSON.parse(raw))}catch(e){}
+  let ls=null;try{const raw=localStorage.getItem('garland-pixel-preview-cfg');if(raw)ls=Object.assign(JSON.parse(JSON.stringify(DEFAULT)),JSON.parse(raw))}catch(e){}
   if(ls&&cfgSig(ls)!==savedSig){
     const rb=bar('restore','#1d2a3a',el('span',null,'В редакторе остались правки с прошлого раза, которых нет в этом файле.'),
       el('button',{className:'small',textContent:'Вернуть правки',on:{click:()=>{cfg=ls;loadImages();flakes=[];syncFlakes();syncEdge();build();save();rerender();heatConnect();rb.remove()}}}),
@@ -1606,7 +1593,7 @@ async function compressImageSrc(src,gifSide){
 const kb=n=>Math.round(n*3/4/1024)+' КБ';
 function shrinkImage(file){return new Promise(res=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const M=128;const k=Math.min(1,M/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/png'))};im.onerror=()=>res(null);im.src=r.result};r.readAsDataURL(file)})}
 
-let panelTab=(()=>{try{return localStorage.getItem('garland-tab')||'shape'}catch(e){return 'shape'}})();
+let panelTab=(()=>{try{return localStorage.getItem('garland-pixel-preview-tab')||'hang'}catch(e){return 'shape'}})();
 function rerender(){const pn=document.getElementById('panel');const sc=pn.scrollTop;buildPanel();pn.scrollTop=sc}
 function more(title,...kids){const d=el('details',{className:'more'},el('summary',null,title),...kids);return d}
 function cards(items,isOn,onPick){return el('div',{className:'cards'},...items.map(([k,label,icon])=>el('button',{className:'card'+(isOn(k)?' on':''),on:{click:()=>onPick(k)}},typeof icon==='string'&&icon.startsWith('<svg')?(()=>{const s=el('span',{className:'ic'});s.innerHTML=icon;return s})():el('span',{className:'ic emo'},icon),el('span',null,label))))}
@@ -1626,9 +1613,9 @@ const WARN=()=>el('div',{className:'linkwarn',style:'display:none;background:#3a
 
 function buildPanel(){
   const pn=document.getElementById('panel');pn.innerHTML='';
-  pn.append(el('h1',null,'Гирлянда'),el('p',{className:'sub'},'Виджет для OBS'));
-  if(FROM_FILE)pn.append(el('div',{style:'background:#1f2a3a;border:1px solid #4a6a9a;color:#cfe0ff;border-radius:8px;padding:8px 10px;margin:0 0 10px;font-size:12px'},'Это твой сохранённый файл. Новые функции он сам подтягивает с сайта, когда есть интернет. Изменения сохраняй кнопкой «Скачать файл» во вкладке «Сохранить».'));
-  pn.append(el('div',{className:'tabs'},...TABS.map(([k,l])=>el('button',{className:panelTab===k?'on':'',textContent:l,on:{click:()=>{panelTab=k;try{localStorage.setItem('garland-tab',k)}catch(e){}pn.scrollTop=0;buildPanel()}}}))));
+  pn.append(el('h1',null,'Гирлянда'),el('p',{className:'sub'},'ТЕСТОВОЕ ПРЕВЬЮ · пиксели и глитч'));
+  pn.append(el('div',{style:'background:#29233b;border:1px solid #665392;color:#e8ddff;border-radius:8px;padding:8px 10px;margin:0 0 10px;font-size:12px'},'Тестовая версия: настройки изолированы, автообновление отключено. Для проверки эффектов, не для рабочего OBS. Глитч включён для демонстрации.'));
+  pn.append(el('div',{className:'tabs'},...TABS.map(([k,l])=>el('button',{className:panelTab===k?'on':'',textContent:l,on:{click:()=>{panelTab=k;try{localStorage.setItem('garland-pixel-preview-tab',k)}catch(e){}pn.scrollTop=0;buildPanel()}}}))));
   const T={shape:tabShape,hang:tabHang,weather:tabWeather,stream:tabStream,test:tabTest,save:tabSave}[panelTab]||tabShape;
   T(pn);
   drawThumbsRef=rerender;heatStatus();setTimeout(linkWarn,0);
@@ -1872,6 +1859,7 @@ function tabSave(pn){
   const linkBtn=el('button',{className:long?'wide':'primary',textContent:'Скопировать ссылку для OBS',on:{click:copy}});
   pn.append(sec('Отправить в OBS',
     WARN(),
+    el('p',{className:'note'},'В этой тестовой сборке не используй ссылку для рабочего OBS. Для локального теста можно скачать HTML.'),
     el('p',{className:'note'},long?(FROM_FILE?'Ты открыла редактор из файла — сохраняй тоже файлом.':'Тебе подойдёт файл: ссылка получилась бы слишком длинной.'):'Проще всего ссылкой: её не надо хранить, обновления с сайта приходят сами.'),
     el('div',{className:'btns'},long?fileBtn:linkBtn),
     el('div',{className:'btns'},long?(FROM_FILE?null:linkBtn):fileBtn),ta,
