@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Гирлянда для OBS</title>
-<meta name="garland-version" content="2026-11-14.8">
+<meta name="garland-version" content="2026-12-07.1">
 <style>
 :root{--bg:#121018;--panel:#1b1822;--panel2:#24202d;--line:#332d3e;--text:#efeaf5;--muted:#9c94ab;--accent:#ffb347;--accent-ink:#2a1a05;--danger:#ff6b7d}
 *{box-sizing:border-box}
@@ -145,6 +145,7 @@ const DEFAULT = {
   bulbGap:34, bulbSize:13,
   palette:PALETTES['Классика'].slice(),
   mode:'twinkle', speed:1, glow:1, style:'classic', figSize:2, vine:false, czEdison:true, czCat:true, czGhost:true, czDot:true, czBead:true, czLeaf:true, czEvery:10, nyBall:true, nyStar:true, nyCone:true, nyCandy:true, nyIcicle:true, nyDot:true,
+  pixelSize:4, glitch:false, glitchStrength:0.5, glitchRate:6,
   wireColor:'#1a2a1e', wire:2.5, wireStyle:'plain', bulbShape:'classic',
   images:[], imgModes:[], imgSizes:[], imgPins:{}, imgCount:1, imgPos:0.5, imgEvery:3, imgSize:2.2, imgGlow:true,
   snow:140, flake:1, stick:true, fall:'snow', fall2:'none', snow2:80, snowLook:'soft', leafLook:'mix', petalLook:'pinkred', fallTransp:0, fallSpeed:1, fallDepth:1, fallClear:0, edgeSpiders:false, edgeSpiderCount:2, spiderLook:'classic', spiderDepth:0.55, spiderMid:0.1, spiderThread:1,
@@ -280,7 +281,9 @@ function loadImages(){
 }
 
 /* ---------- simulation ---------- */
-const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const cv=document.getElementById('cv'),mainCtx=cv.getContext('2d');
+let ctx=mainCtx;
+let pixelLayer=null,glitchLayer=null,glitchTint=null;
 const VW=1920;let VH=1080,scale=1,dpr=1;
 const SEG=10;
 let chains=[],bulbs=[],flakes=[],simT=0;
@@ -710,6 +713,7 @@ const SETS={
 // [group, title, icon, variants [[style, title]]]
 const GROUPS=[
   ['classic','Классика','💡',[]],
+  ['pixel','Пиксельная','🕹️',[]],
   ['neutral','Нейтральные','✨',[['nt_cotton','Хлопковые шарики'],['nt_lanterns','Бумажные фонарики'],['nt_moon','Луна и звёзды'],['nt_crystals','Хрустальные капли']]],
   ['cozy','Уютная','🐱',[]],
   ['newyear','Новый год','🎄',[['newyear','Игрушки (выбрать галочками)'],['ny_mistletoe','Омела и большие звёзды'],['ny_stars','Большие звёзды'],['ny_frost','Снежинки и сосульки'],['ny_balls','Ёлочные шары']]],
@@ -1227,10 +1231,68 @@ function wirePath(P){
   for(let i=1;i<P.length-1;i++){const mx=(P[i].x+P[i+1].x)/2,my=(P[i].y+P[i+1].y)/2;ctx.quadraticCurveTo(P[i].x,P[i].y,mx,my)}
   const l=P[P.length-1];ctx.lineTo(l.x,l.y);
 }
+/* Pixelate only the garland layer, not weather or editor marks. */
+function pixelStep(){return Math.max(2,Math.min(8,Math.round(Number(cfg.pixelSize)||4)))}
+function isPixelSnow(){return ['pixelDots','pixelFlakes','pixelMixed'].includes(cfg.snowLook)}
+function drawPixelSnow(f,fa){
+  const detailed=cfg.snowLook==='pixelFlakes'||(cfg.snowLook==='pixelMixed'&&hash(f.ph*23)>0.55);
+  const u=Math.max(1,Math.round(f.r*(detailed?0.9:1.15))),x=Math.round(f.x/u)*u,y=Math.round(f.y/u)*u;
+  ctx.globalAlpha=(0.45+0.5*Math.min(1,f.r/3))*fa;
+  ctx.fillStyle='#e7f3ff';
+  if(!detailed){ctx.fillRect(x,y,u,u);return}
+  ctx.fillRect(x-2*u,y,5*u,u);ctx.fillRect(x,y-2*u,u,5*u);
+  for(const a of [-1,1])for(const b of [-1,1])ctx.fillRect(x+a*u,y+b*u,u,u);
+  ctx.fillStyle='#ffffff';ctx.fillRect(x,y,u,u);
+}
+function glitchPhase(t,rate){
+  const period=60/Math.max(1,Math.min(15,Number(rate)||6));
+  const slot=Math.floor(t/period),phase=t-slot*period;
+  const start=1+hash(slot+37)*Math.max(0,period-2);
+  return phase>=start&&phase<start+0.22?{slot,step:Math.floor((phase-start)*12)}:null;
+}
+function applyGarlandGlitch(t){
+  if(!cfg.glitch||!bulbs.length||!cv.width||!cv.height)return;
+  const strength=Math.max(0,Math.min(1,Number(cfg.glitchStrength)||0));
+  const event=glitchPhase(t,cfg.glitchRate);if(!event||!strength)return;
+  if(!glitchLayer)glitchLayer=document.createElement('canvas');
+  if(!glitchTint)glitchTint=document.createElement('canvas');
+  const W=cv.width,H=cv.height,k=dpr*scale;
+  if(glitchLayer.width!==W||glitchLayer.height!==H){glitchLayer.width=W;glitchLayer.height=H}
+  const g=glitchLayer.getContext('2d');g.clearRect(0,0,W,H);g.drawImage(cv,0,0);
+  ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;
+  ctx.imageSmoothingEnabled=false;
+  for(let i=0;i<3;i++){
+    const seed=event.slot*43+event.step*11+i*7+1;
+    const b=bulbs[Math.floor(hash(seed)*bulbs.length)];
+    const bh=Math.max(2,Math.round(k*(4+hash(seed+1)*14)*strength));
+    const y=Math.max(0,Math.min(H-1,Math.round((b.y-b.s*0.25+hash(seed+2)*b.s*0.5)*k)));
+    const sh=Math.min(bh,H-y);
+    const dx=Math.round(k*(3+hash(seed+3)*17)*strength)*(hash(seed+4)>0.5?1:-1);
+    ctx.clearRect(0,y,W,sh);
+    ctx.drawImage(glitchLayer,0,y,W,sh,dx,y,W,sh);
+    if(glitchTint.width!==W||glitchTint.height!==sh){glitchTint.width=W;glitchTint.height=sh}
+    const q=glitchTint.getContext('2d');
+    for(const [color,dir] of [['#ff426b',-1],['#31eaff',1]]){
+      q.globalCompositeOperation='source-over';q.clearRect(0,0,W,sh);q.drawImage(glitchLayer,0,y,W,sh,0,0,W,sh);
+      q.globalCompositeOperation='source-in';q.fillStyle=color;q.fillRect(0,0,W,sh);
+      ctx.globalAlpha=0.35*strength;ctx.drawImage(glitchTint,dx+dir*Math.max(1,Math.round(k*5*strength)),y);
+    }
+    ctx.globalAlpha=1;
+  }
+  ctx.restore();
+}
 function render(){
   const t=simT;
+  ctx=mainCtx;
   ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);
-  ctx.setTransform(dpr*scale,0,0,dpr*scale,0,0);
+  const pixel=cfg.style==='pixel',ps=pixelStep();
+  if(pixel){
+    if(!pixelLayer)pixelLayer=document.createElement('canvas');
+    const w=Math.ceil(VW/ps),h=Math.ceil(VH/ps);
+    if(pixelLayer.width!==w||pixelLayer.height!==h){pixelLayer.width=w;pixelLayer.height=h}
+    ctx=pixelLayer.getContext('2d');ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);
+    ctx.setTransform(w/VW,0,0,h/VH,0,0);
+  }else ctx.setTransform(dpr*scale,0,0,dpr*scale,0,0);
   const info=bulbs.map(b=>{
     const p=b.ch.P[b.i];let dx=b.x-p.x,dy=b.y-p.y;const d=Math.hypot(dx,dy)||1;dx/=d;dy/=d;
     const br=bright(b,t);const [c1,c2,f]=colorOf(b,t);
@@ -1286,6 +1348,13 @@ function render(){
     ctx.fillStyle=sockHi;ctx.fillRect(-s*0.2,s*0.16,s*0.4,Math.max(0.6,s*0.05));
     ctx.restore();
   }
+  if(pixel){
+    ctx=mainCtx;ctx.save();ctx.setTransform(1,0,0,1,0,0);
+    ctx.imageSmoothingEnabled=false;
+    if(cv.width&&cv.height)ctx.drawImage(pixelLayer,0,0,cv.width,cv.height);
+    ctx.restore();ctx.setTransform(dpr*scale,0,0,dpr*scale,0,0);
+  }
+  applyGarlandGlitch(t);
   // snow on the wire
   for(let pass=0;pass<2;pass++){
     ctx.fillStyle=pass?'#f4f8ff':'rgba(150,170,200,.55)';
@@ -1296,13 +1365,18 @@ function render(){
         let tx=P[i+1].x-P[i-1].x,ty=P[i+1].y-P[i-1].y;const tl=Math.hypot(tx,ty)||1;tx/=tl;ty/=tl;
         let nx=ty,ny=-tx;if(ny>0){nx=-nx;ny=-ny}
         const r=cfg.wire*0.3+s*4.2;const off=cfg.wire*0.4+r*0.45;
-        ctx.beginPath();ctx.ellipse(P[i].x+nx*off,P[i].y+ny*off+(pass?0:0.9),Math.max(r*1.8,SEG*0.75),r,Math.atan2(ty,tx),0,6.283);ctx.fill();
+        if(isPixelSnow()){
+          const u=Math.max(1,Math.round(r)),x=Math.round((P[i].x+nx*off)/u)*u,y=Math.round((P[i].y+ny*off+(pass?0:0.9))/u)*u;
+          ctx.fillRect(x-u,y-u,u*3,u*2);
+        }else{ctx.beginPath();ctx.ellipse(P[i].x+nx*off,P[i].y+ny*off+(pass?0:0.9),Math.max(r*1.8,SEG*0.75),r,Math.atan2(ty,tx),0,6.283);ctx.fill();}
+
       }
     }
   }
   // flakes
   for(const f of flakes){
     const fa=fallFade(f);if(fa<=0.01)continue;
+    if(f.kind==='snow'&&isPixelSnow()){drawPixelSnow(f,fa);continue}
     if(f.kind==='snow'&&f.cr){ctx.globalAlpha=0.85*fa;ctx.save();ctx.translate(f.x,f.y);ctx.rotate(f.rot);ctx.drawImage(f.spr,-f.w/2,-f.w/2,f.w,f.w);ctx.restore();continue}
     if(f.kind==='snow'){ctx.globalAlpha=(0.45+0.5*Math.min(1,f.r/3))*fa;const R=f.r*1.7;ctx.drawImage(flakeSprite,f.x-R,f.y-R,R*2,R*2);continue}
     ctx.globalAlpha=1;ctx.save();
@@ -1582,7 +1656,8 @@ function tabHang(pn){
   const G=GROUPS.find(g=>g[0]===grp);
   pn.append(sec('Стиль',
     cards(GROUPS.map(g=>[g[0],g[1],g[2]]),k=>grp===k,k=>{const g=GROUPS.find(x=>x[0]===k);pickStyle(g[3].length?g[3][0][0]:k)}),
-    grp==='classic'?selectRow('Форма лампочек','bulbShape',BULB_SHAPES,false):null,
+    (grp==='classic'||grp==='pixel')?selectRow('Форма лампочек','bulbShape',BULB_SHAPES,false):null,
+    grp==='pixel'?slider('Размер пикселя','pixelSize',2,8,1,v=>v+' px'):null,
     G&&G[3].length>1?el('div',{className:'row'},el('label',null,el('span',null,'Вариант')),el('select',{on:{change:e=>pickStyle(e.target.value)}},...G[3].map(([v,l])=>el('option',{value:v,selected:v===st},l)))):null,
     el('div',{className:'btns'},el('button',{className:'wide',textContent:'✦ Готовый набор «Уютная осень»',on:{click:applyCozy}})),
     el('div',{className:'btns'},el('button',{className:'wide',textContent:'✦ Готовый набор «Новый год»',on:{click:applyNewYear}}))
@@ -1604,11 +1679,17 @@ function tabHang(pn){
     slider('Скорость','speed',0.1,3,0.05,v=>v.toFixed(2)+'×'),
     slider('Свечение','glow',0,2,0.05,v=>Math.round(v*100)+'%')
   ));
+  pn.append(sec('Глитч',
+    check('Включить цифровые искажения','glitch'),
+    slider('Сила эффекта','glitchStrength',0.1,1,0.05,v=>Math.round(v*100)+'%'),
+    slider('Частота','glitchRate',1,15,1,v=>v+' / мин'),
+    el('p',{className:'note'},'Короткие цветовые сдвиги и полосы только на гирлянде. Работает с любым стилем; снег и фон не меняются.')
+  ));
   pn.append(sec('Размер и густота',
-    st==='classic'?slider('Размер лампочек','bulbSize',6,40,1,v=>v,true):slider('Размер фигурок','figSize',1,4,0.1,v=>v.toFixed(1)+'×',true),
+    (st==='classic'||st==='pixel')?slider('Размер лампочек','bulbSize',6,40,1,v=>v,true):slider('Размер фигурок','figSize',1,4,0.1,v=>v.toFixed(1)+'×',true),
     slider('Как часто висят','bulbGap',14,120,1,v=>'через '+v+' px',true),
     (st==='halloween'||st==='spider')?slider('Паутинка у пауков','spiderThread',0.2,2,0.1,v=>v.toFixed(1)+'×',true):null,
-    st!=='classic'?more('Ещё настройки',slider('Базовый размер всего','bulbSize',6,40,1,v=>v,true)):null
+    st!=='classic'&&st!=='pixel'?more('Ещё настройки',slider('Базовый размер всего','bulbSize',6,40,1,v=>v,true)):null
   ));
   const wcol=el('input',{type:'color',value:cfg.wireColor,on:{input:e=>{cfg.wireColor=e.target.value;changed(false)}}});
   pn.append(sec('Провод',
@@ -1657,7 +1738,7 @@ function secImages(){
 
 function tabWeather(pn){
   const fl=cfg.fall;
-  const looks={snow:['snowLook',[['soft','Мягкие точки'],['flakes','Снежинки-звёздочки'],['mixed','Вперемешку']]],
+  const looks={snow:['snowLook',[['soft','Мягкие точки'],['flakes','Снежинки-звёздочки'],['mixed','Вперемешку'],['pixelDots','Пиксельные точки'],['pixelFlakes','8-битные снежинки'],['pixelMixed','Пиксельные вперемешку']]],
     leaves:['leafLook',[['mix','Кленовые и простые'],['maple','Только кленовые'],['cozy','Плоские, как на уютной гирлянде'],['birch','Мелкие берёзовые']]],
     petals:['petalLook',[['pinkred','Розовые и красные'],['sakura','Сакура'],['roses','Лепестки роз'],['white','Белые']]],
     spiders:['spiderLook',[['classic','Чёрные, с красными глазками'],['cute','Милые']]]};
@@ -1682,6 +1763,7 @@ function tabWeather(pn){
   pn.append(sec('Второй слой',
     el('p',{className:'note'},'Можно добавить второе поверх первого: например, снег и блёстки или листья и светлячков.'),
     el('div',{className:'row'},f2),
+    cfg.fall2==='snow'&&fl!=='snow'?selectRow('Вид снега',looks.snow[0],looks.snow[1]):null,
     cfg.fall2&&cfg.fall2!=='none'&&cfg.fall2!==fl?slider('Сколько','snow2',0,500,10,v=>v?v:'выкл'):null
   ));
   pn.append(sec('Паучки по краям',
