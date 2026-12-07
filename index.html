@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Гирлянда для OBS</title>
-<meta name="garland-version" content="2026-12-07.7">
+<meta name="garland-version" content="2026-12-07.8">
 <style>
 :root{--bg:#121018;--panel:#1b1822;--panel2:#24202d;--line:#332d3e;--text:#efeaf5;--muted:#9c94ab;--accent:#ffb347;--accent-ink:#2a1a05;--danger:#ff6b7d}
 *{box-sizing:border-box}
@@ -172,12 +172,12 @@ const DEFAULT = {
   v:1,
   shape:[{t:'f',p:[[-0.01,0.015],[1.01,0.015]]}],
   sag:0.07, spacing:320,
-  bulbGap:34, bulbSize:13,
+  bulbGap:34, bulbSize:13, dotScale:1.1,
   palette:PALETTES['Классика'].slice(),
-  mode:'twinkle', speed:1, glow:1, style:'classic', figSize:2, vine:false, czEdison:true, czCat:true, czGhost:true, czDot:true, czBead:true, czLeaf:true, czEvery:10, nyBall:true, nyStar:true, nyCone:true, nyCandy:true, nyIcicle:true, nyDot:true,
+  mode:'twinkle', speed:1, glow:1, style:'classic', figSizePx:26, vine:false, czEdison:true, czCat:true, czGhost:true, czDot:true, czBead:true, czLeaf:true, czEvery:10, nyBall:true, nyStar:true, nyCone:true, nyCandy:true, nyIcicle:true, nyDot:true,
   pixelWire:false, pixelToys:false, pixelSize:4, glitch:false, glitchStrength:0.65, glitchInterval:8, glitchDuration:1.0,
   wireColor:'#1a2a1e', wire:2.5, wireStyle:'plain', bulbShape:'classic',
-  images:[], imgModes:[], imgSizes:[], imgPins:{}, imgCount:1, imgPos:0.5, imgEvery:3, imgSize:2.2, imgGlow:true,
+  images:[], imgModes:[], imgSizes:[], imgPins:{}, imgCount:1, imgPos:0.5, imgEvery:3, imgSizePx:28.6, imgGlow:true,
   snow:140, flake:1, stick:true, fall:'snow', fall2:'none', snow2:80, snowLook:'soft', leafLook:'mix', petalLook:'pinkred', fallTransp:0, fallSpeed:1, fallDepth:1, fallClear:0, edgeSpiders:false, edgeSpiderCount:2, spiderLook:'classic', spiderDepth:0.55, spiderMid:0.1, spiderThread:1,
   wind:0.3, gust:0.5, heatLogin:'', heatId:'', heatProvider:'heat', tugPower:1, clickRings:true,
 };
@@ -185,6 +185,24 @@ const DEFAULT = {
 /* ---------- config load/save ---------- */
 function enc(o){const b=new TextEncoder().encode(JSON.stringify(o));let s='';for(let i=0;i<b.length;i+=0x8000)s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 function dec(s){s=s.replace(/-/g,'+').replace(/_/g,'/');const bin=atob(s);return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin,c=>c.charCodeAt(0))))}
+// Migrate the old shared bulb-size multiplier exactly once, preserving saved sizes.
+function migrateOrnamentSizes(out,c){
+  if(c){
+    const base=Number(out.bulbSize)||13;
+    const oldFig=Number(c.figSize)||2,oldImg=Number(c.imgSize)||2.2;
+    if(c.figSizePx==null)out.figSizePx=base*oldFig;
+    if(c.imgSizePx==null)out.imgSizePx=base*oldImg;
+    if(c.dotScale==null)out.dotScale=.55*oldFig;
+  }
+  delete out.figSize;delete out.imgSize;
+}
+function ornamentSize(c,kind,imgIdx=-1){
+  if(imgIdx>=0)return c.imgSizePx*((c.imgSizes&&c.imgSizes[imgIdx])||1);
+  if(kind==='bulb')return c.bulbSize;
+  if(kind==='dot')return c.bulbSize*c.dotScale;
+  return c.figSizePx*(FIG[kind].sz||1);
+}
+function formatOrnamentSize(v){return (Math.round(v*10)/10).toLocaleString('ru-RU')+' px'}
 function normalizeCfg(c){
   const out=Object.assign(JSON.parse(JSON.stringify(DEFAULT)),c||{});
   const legacyPixel=!!(c&&(c.pixelated||c.style==='pixel'));
@@ -199,6 +217,7 @@ function normalizeCfg(c){
   out.glitchInterval=clampGlitchInterval(out.glitchInterval);
   out.glitchDuration=clampGlitchDuration(out.glitchDuration);
   delete out.glitchRate;
+  migrateOrnamentSizes(out,c);
   return out;
 }
 function loadCfg(){
@@ -372,7 +391,7 @@ function measureImg(o,srcs,fullFrame){try{
 }catch(e){}}
 function imgFrame(o,ph){if(!o.frames)return o.img;let tm=(performance.now()+ph*1000)%o.total;for(const f of o.frames){if(tm<f.dur)return f.bmp;tm-=f.dur}return o.frames[0].bmp}
 // how many pixels a GIF frame needs to look sharp at its current size on screen
-function gifNeed(i){return Math.max(128,Math.ceil(cfg.bulbSize*cfg.imgSize*((cfg.imgSizes&&cfg.imgSizes[i])||1)*2.5))}
+function gifNeed(i){return Math.max(128,Math.ceil(ornamentSize(cfg,'img',i)*2.5))}
 function gifDecode(o,i){const need=gifNeed(i);o.dec=true;decodeGif(o.src,need).then(fr=>{o.dec=false;if(fr&&fr.length>1){o.frames=fr;o.fmax=need;o.fullSide=fr.full;o.total=fr.reduce((a,f)=>a+f.dur,0);measureImg(o,fr.map(f=>f.bmp))}}).catch(()=>{o.dec=false})}
 function ensureGifRes(){imgs.forEach((o,i)=>{if(o.isGif&&o.frames&&!o.dec&&o.fmax<o.fullSide&&gifNeed(i)>o.fmax*1.05)gifDecode(o,i)})}
 function loadImages(){
@@ -458,7 +477,7 @@ function build(){
         const pin=(cfg.imgPins||{})[gi];const pinKind=typeof pin==='string'&&FIG[pin.slice(2)]?pin.slice(2):null;
         const imgIdx=pinKind?-1:imgAt[gi];const isImg=imgIdx>=0;
         const kind=pinKind||(isImg?'img':figureOf(gi));
-        const s=cfg.bulbSize*(isImg?cfg.imgSize*((cfg.imgSizes&&cfg.imgSizes[imgIdx])||1):kind==='bulb'?1:cfg.figSize*(FIG[kind].sz||1));
+        const s=ornamentSize(cfg,kind,imgIdx);
         const cordL=FIG[kind].cord?s*(0.6+hash(gi*3.7)*1.1):0;
         const len=kind==='spider'?s*(0.35+1.05*cfg.spiderThread):FIG[kind].cord?cordL+s*(kind==='edison'?0.75:0.55):s*FIG[kind].len;
         bulbs.push({ch,i,x:p.x,y:p.y+len,px:p.x,py:p.y+len,len,s,gi,slot:sl.slot,kind,cord:cordL,img:imgIdx,ph:Math.random()*6.283,fr:0.6+Math.random()*0.9});
@@ -1758,17 +1777,17 @@ function setLayers(n){
   const v=document.getElementById('layersval');if(v)v.textContent=n;
 }
 function applyNewYear(){
-  Object.assign(cfg,{style:'newyear',palette:PALETTES['Новый год'].slice(),wireColor:'#1f3a24',wire:2,vine:true,bulbGap:24,figSize:1.6,mode:'twinkle',speed:0.6,glow:1,
+  Object.assign(cfg,{style:'newyear',palette:PALETTES['Новый год'].slice(),wireColor:'#1f3a24',wire:2,vine:true,bulbGap:24,figSizePx:20.8,mode:'twinkle',speed:0.6,glow:1,
     fall:'snow',snowLook:'mixed',stick:true,fallDepth:1,fallClear:0,fallTransp:0.1,fallSpeed:0.6,nyBall:true,nyStar:true,nyCone:true,nyCandy:true,nyIcicle:true,nyDot:true});
   building=-1;build();flakes=[];syncFlakes();save();buildPanel();
 }
 function applyBirthday(){
-  Object.assign(cfg,{style:'bd_party',palette:PALETTES['День рождения'].slice(),wireColor:'#b89b72',wire:1.7,vine:false,bulbGap:48,figSize:2.5,mode:'twinkle',speed:.8,glow:1,fall:'confetti',snow:125,fall2:'sparkles',snow2:55,fallTransp:.1,fallDepth:1,fallClear:.25,fallSpeed:.75,stick:false});
+  Object.assign(cfg,{style:'bd_party',palette:PALETTES['День рождения'].slice(),wireColor:'#b89b72',wire:1.7,vine:false,bulbGap:48,figSizePx:32.5,mode:'twinkle',speed:.8,glow:1,fall:'confetti',snow:125,fall2:'sparkles',snow2:55,fallTransp:.1,fallDepth:1,fallClear:.25,fallSpeed:.75,stick:false});
   for(const ch of chains)for(const p of ch.P)p.snow=0;
   build();flakes=[];fx=[];syncFlakes();save();rerender();
 }
 function applyCozy(){
-  Object.assign(cfg,{palette:['#ffd58a'],spiderLook:'cute',style:'cozy',vine:true,wireColor:'#6b5548',wire:2,sag:0.06,bulbGap:30,fall:'leaves',snow:60,fallTransp:0.15,fallDepth:0.45,fallSpeed:0.7,stick:false,bulbSize:13,figSize:2,mode:'twinkle',speed:0.5,glow:0.9,
+  Object.assign(cfg,{palette:['#ffd58a'],spiderLook:'cute',style:'cozy',vine:true,wireColor:'#6b5548',wire:2,sag:0.06,bulbGap:30,fall:'leaves',snow:60,fallTransp:0.15,fallDepth:0.45,fallSpeed:0.7,stick:false,bulbSize:13,dotScale:1.1,figSizePx:26,mode:'twinkle',speed:0.5,glow:0.9,
     shape:[0,1,2].map(layerPath)});
   building=-1;build();flakes=[];syncFlakes();save();buildPanel();
 }
@@ -1979,10 +1998,11 @@ function tabHang(pn){
     slider('Свечение','glow',0,2,0.05,v=>Math.round(v*100)+'%')
   ));
   pn.append(sec('Размер и густота',
-    st==='classic'?slider('Размер лампочек','bulbSize',6,40,1,v=>v,true):slider('Размер фигурок','figSize',1,4,0.1,v=>v.toFixed(1)+'×',true),
+    slider('Размер лампочек и огоньков','bulbSize',6,40,1,formatOrnamentSize,true),
+    (st!=='classic'||Object.values(cfg.imgPins||{}).some(v=>typeof v==='string'&&v.startsWith('k:')&&!['k:bulb','k:dot'].includes(v)))?slider('Размер встроенных фигурок','figSizePx',6,Math.max(100,Math.ceil(cfg.figSizePx)),0.1,formatOrnamentSize,true):null,
+    cfg.images.length?el('p',{className:'note'},'Размер загруженных картинок меняется отдельно в разделе «Свои картинки и гифки».'):null,
     slider('Как часто висят','bulbGap',14,120,1,v=>'через '+v+' px',true),
-    (st==='halloween'||st==='spider')?slider('Паутинка у пауков','spiderThread',0.2,2,0.1,v=>v.toFixed(1)+'×',true):null,
-    st!=='classic'?more('Ещё настройки',slider('Базовый размер всего','bulbSize',6,40,1,v=>v,true)):null
+    (st==='halloween'||st==='spider')?slider('Паутинка у пауков','spiderThread',0.2,2,0.1,v=>v.toFixed(1)+'×',true):null
   ));
   const wcol=el('input',{type:'color',value:cfg.wireColor,on:{input:e=>{cfg.wireColor=e.target.value;changed(false,e.target)}}});
   pn.append(sec('Провод',
@@ -2014,6 +2034,8 @@ function secImages(){
   const u=field({placeholder:'или ссылка на картинку/гифку (https://…)'});
   const used=m=>cfg.images.some((_,i)=>imgMode(i)===m);
   return sec('Свои картинки и гифки',
+    cfg.images.length?slider('Размер всех загруженных картинок','imgSizePx',6,Math.max(150,Math.ceil(cfg.imgSizePx)),0.1,formatOrnamentSize,true):null,
+    cfg.images.length?el('p',{className:'note'},'Общий размер картинок и GIF не зависит от лампочек. Индивидуальный размер каждой картинки настраивается в её карточке (множитель общего размера).'):null,
     cfg.images.length?list:el('div',{className:'image-empty'},figureCardArt(['gift','heart','foilstar'],['#a78dff','#ff92b9','#ffd375']),el('b',null,'Твои собственные подвески'),el('span',null,'Добавь PNG, WebP или GIF, чтобы повесить их на гирлянду.')),
     el('button',{className:'image-upload',on:{click:()=>file.click()}},el('span',{className:'upload-plus'},'+'),el('span',null,el('b',null,'Загрузить картинки'),el('small',null,'Можно выбрать сразу несколько'))),file,
     cfg.images.some(x=>x.startsWith('data:'))?el('div',{className:'btns'},el('button',{className:'wide',textContent:'Сжать загруженные картинки',on:{click:async e=>{
@@ -2027,7 +2049,7 @@ function secImages(){
     used('once')?slider('Сколько штук','imgCount',1,12,1,v=>v,true):null,
     used('once')?slider('Где висят','imgPos',0,0.99,0.01,v=>v<0.2?'с левого края':v>0.8?'с правого края':v>0.4&&v<0.6?'с середины':Math.round(v*100)+'%',true):null,
     used('every')?slider('Как часто','imgEvery',2,40,1,v=>'каждая '+Math.max(2,v)+'-я',true):null,
-    cfg.images.length?slider('Размер всех картинок','imgSize',1,10,0.1,v=>v.toFixed(1)+'×',true):null,
+
     cfg.images.length?check('Подсветка вокруг','imgGlow'):null,
     el('p',{className:'note'},'Хочешь ещё одну такую же подвеску (свою или встроенную)? Инструмент «⧉ Дублировать» над превью: кликни по подвеске, потом — куда повесить копию.')
   );
